@@ -18,8 +18,8 @@ They show and hide with the bags. A floating frame with the same two buttons is 
 
 - **Click**: pins the nearest one. Chat says who, where, and how far you walk (`Repair #1: Name, Zone (x, y) - 140 yd by road (90 direct), in town`).
 - **Shift-click**: pins the next one down the list. It starts over on a plain click or once you've moved about 50 yards.
-- **Right-click**: never pick the pinned NPC again and pin the next one (`/vp unhide` undoes it).
-- **Ammo button**: right-click switches between arrow and bullet vendors; shift-right-click hides the pinned one. Until you pick, it follows your ranged weapon (gun = bullets).
+- **Right-click** any button: a menu to tick which buttons show, pick arrows or bullets for Ammo, show the floating frame, or open the options page.
+- **Ammo button**: until you pick arrows or bullets, it follows your ranged weapon (gun = bullets).
 - **Hover**: lists the three best with zone and walking distance.
 - With **WaypointUI** installed the waypoint carries the NPC's name; otherwise it's a normal map pin with the tracking arrow.
 
@@ -33,9 +33,8 @@ They show and hide with the bags. A floating frame with the same two buttons is 
 | `/vp side inside \| bottom \| top \| left \| right` | Where the bag buttons sit (`inside` = in the window where there's a spot) |
 | `/vp frame` | Show or hide the floating frame |
 | `/vp lock`, `/vp unlock`, `/vp reset` | Floating frame position |
-| `/vp hidden`, `/vp unhide` | List hidden NPCs, bring them all back |
 
-Settings are per character; hidden NPCs are shared across your characters.
+Settings are per character.
 
 ## How it picks
 

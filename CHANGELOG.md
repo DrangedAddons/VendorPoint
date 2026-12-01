@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- **Right-click** any button for a menu: tick which buttons show, arrows or bullets for Ammo, the floating frame, and a link to the options page. The last button can't be turned off, since the menu lives on them.
+- Right-click no longer hides an NPC, and the hidden list is gone. Anything hidden before is back in the running.
+- The Ammo button uses the game's ammunition map symbol, like the other buttons, instead of a full square item icon that ran into the button's edges.
+
 ## 1.3.0
 
 - **Reagents** button: pins the nearest NPC that sells class reagents (Rune of Teleportation and Portals, Arcane Powder, Ankh, candles, symbols, Demonic Figurine / Infernal Stone, druid seeds and berries). On by default.

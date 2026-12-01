@@ -1,5 +1,6 @@
 -- Options > AddOns > VendorPoint: which buttons show, what the Ammo button looks for, and the
--- floating frame. All per character. /vp config opens it.
+-- floating frame. All per character. /vp config opens it; right-clicking a button
+-- gives the same choices in a menu.
 local ADDON, VP = ...
 
 local page = CreateFrame("Frame")
@@ -47,7 +48,7 @@ local TIPS = {
   vendor = "Any merchant.",
   repair = "Merchants who repair.",
   reagent = "Merchants who sell class reagents: runes and powder, candles, symbols, ankhs, seeds and berries.",
-  ammo = "Merchants who sell arrows or bullets. Right-click the button to switch between them.",
+  ammo = "Merchants who sell arrows or bullets (choose below, or right-click any button).",
 }
 
 local built = false

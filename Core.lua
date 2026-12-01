@@ -1,7 +1,7 @@
 -- VendorPoint: Vendor, Repair, Reagents and Ammo icons on the bag window, plus an optional
 -- floating frame; Options.lua picks which show. A click pins the nearest friendly NPC of that
 -- kind on the map, named, through WaypointUI when it's installed.
--- Shift-click pins the next one, right-click hides the one pinned (on Ammo: switches arrows/bullets). NPC flags and spawns come
+-- Shift-click pins the next one; right-click opens a menu to pick which buttons show and arrows/bullets. NPC flags and spawns come
 -- from QuestieDB. The pick: the nearest few as the bird flies, then ranked by the walk there
 -- (Nav.lua: terrain, walls and roads), with a nudge for your own zone and for towns.
 local ADDON, VP = ...
@@ -39,7 +39,7 @@ local BULLET_ITEMS = { 2516, 2519, 3033, 11284, 19317, 28060, 28061 } -- Light S
 local SHOOTERS = { HUNTER = true, WARRIOR = true, ROGUE = true }
 
 -- key: the setting; label: button text; flag: QuestieDB npcFlag, or items: what they sell.
--- The ammo button looks up arrow or bullet vendors (AmmoKind), switched with a right-click.
+-- The ammo button looks up arrow or bullet vendors (AmmoKind), picked in the right-click menu.
 local KINDS = {
   { key = "vendor", label = "Vendor", flag = "VENDOR", noun = "vendor" },
   { key = "repair", label = "Repair", flag = "REPAIR", noun = "repairer" },
@@ -326,23 +326,19 @@ local function IsTown(cont, p)
   return false
 end
 
-local function Hidden() return VendorPointDB and VendorPointDB.hidden or {} end
-
 -- This continent's NPCs of `kind`, best first, one entry per NPC (its nearest spawn):
 -- { place, dist (bird yards), walk (yards on foot, or nil), how ("direct" / "road"), town }.
 -- Remembered until you move ~10 yards. nil plus a reason when there's no player position.
 local rankCache = {}
-local hiddenStamp = 0
 local function Ranked(kind)
   local pc, px, py = PlayerWorld()
   if not pc then return nil, "Can't tell where you are here." end
-  local key = kind .. ":" .. pc .. ":" .. math.floor(px / 10) .. ":" .. math.floor(py / 10) .. ":" .. hiddenStamp
+  local key = kind .. ":" .. pc .. ":" .. math.floor(px / 10) .. ":" .. math.floor(py / 10)
   if rankCache[kind] and rankCache[kind].key == key then return rankCache[kind].list end
 
-  local hidden = Hidden()
   local best = {}
   for _, p in ipairs(places[kind]) do
-    if p.cont == pc and not hidden[p.id] then
+    if p.cont == pc then
       local d = math.sqrt((p.wx - px) ^ 2 + (p.wy - py) ^ 2)
       local b = best[p.id]
       if not b or d < b.dist then best[p.id] = { place = p, dist = d } end
@@ -414,7 +410,6 @@ end
 
 -- Shift-click steps down the list. It starts over on a plain click or after you move ~50 yards.
 local cycle = { kind = nil, index = 0, wx = nil, wy = nil }
-local lastPinned = {} -- [kind] = place, for right-click to hide
 
 local function PinNearest(kindInfo, next)
   local key = DataKey(kindInfo)
@@ -435,33 +430,14 @@ local function PinNearest(kindInfo, next)
   local e = list[cycle.index]
   local p = e.place
   if Pin(p) then
-    lastPinned[key] = p
     Print(string.format("%s #%d: %s, %s (%.0f, %.0f) - %s%s.", Label(kindInfo), cycle.index, p.name,
       ZoneName(p.uiMapID), p.x, p.y, Distance(e), e.town and ", in town" or ""))
   end
 end
 
--- Right-click: never pick this NPC again (the one last pinned, or else the current best),
--- and pin the next one. /vp unhide brings them back.
-local function HideAndNext(kindInfo)
-  local key = DataKey(kindInfo)
-  local p = lastPinned[key]
-  if not p then
-    local list = Ranked(key)
-    p = list and list[1] and list[1].place
-  end
-  if not p then return end
-  VendorPointDB.hidden = VendorPointDB.hidden or {}
-  VendorPointDB.hidden[p.id] = p.name
-  hiddenStamp = hiddenStamp + 1
-  lastPinned[key] = nil
-  Print(string.format("%s won't be picked again (/vp unhide to undo).", p.name))
-  PinNearest(kindInfo, false)
-end
-
 local UpdateAmmoIcons -- set in the bag window section
 
--- Ammo button's right-click: arrows <-> bullets. Saved per character.
+-- Arrows or bullets for the Ammo button. Saved per character.
 local function SetAmmo(which)
   VendorPointCharDB.ammo = which or (AmmoKind() == "arrow" and "bullet" or "arrow")
   if UpdateAmmoIcons then UpdateAmmoIcons() end
@@ -469,13 +445,14 @@ local function SetAmmo(which)
   Print("Ammo button now finds " .. AMMO[VendorPointCharDB.ammo].noun .. "s.")
 end
 
-local function OnKindClick(kindInfo, button)
-  local next = IsShiftKeyDown()
-  if kindInfo.ammo and button == "RightButton" and not next then
-    SetAmmo()
+-- Left-click pins (shift: the next one); right-click opens the button menu (VP.ShowMenu).
+local function OnKindClick(kindInfo, button, owner)
+  if button == "RightButton" then
+    if VP.ShowMenu then VP.ShowMenu(owner) end
     return
   end
-  local run = button == "RightButton" and HideAndNext or function(k) PinNearest(k, next) end
+  local next = IsShiftKeyDown()
+  local run = function(k) PinNearest(k, next) end
   if places then run(kindInfo) return end
   Print("Reading Questie's NPC list...")
   Build(function(ok, err)
@@ -503,12 +480,7 @@ local function ShowTooltip(btn, kindInfo, anchor)
     GameTooltip:AddLine("Click to look it up.", 0.8, 0.8, 0.8)
   end
   GameTooltip:AddLine("Click: pin the nearest. Shift-click: the next one.", 0.5, 0.8, 1, true)
-  if kindInfo.ammo then
-    GameTooltip:AddLine("Right-click: switch to " .. (AmmoKind() == "arrow" and "bullets" or "arrows") .. ".", 0.5, 0.8, 1, true)
-    GameTooltip:AddLine("Shift-right-click: hide the pinned one and pin the next.", 0.5, 0.8, 1, true)
-  else
-    GameTooltip:AddLine("Right-click: hide the pinned one and pin the next.", 0.5, 0.8, 1, true)
-  end
+  GameTooltip:AddLine("Right-click: choose buttons" .. (kindInfo.ammo and ", arrows or bullets." or "."), 0.5, 0.8, 1, true)
   GameTooltip:Show()
 end
 
@@ -698,25 +670,18 @@ local function Rescan()
 end
 
 -- The game's own map symbols for these NPCs (Questie's townsfolk menu uses the same
--- tracking art), so the vendor bag isn't mistaken for EllesmereUI's junk coin.
--- Ammo shows the arrow or bullet it looks for, from the item itself.
+-- tracking art), so the vendor bag isn't mistaken for EllesmereUI's junk coin. They're
+-- cut-out symbols; square item icons crowd the button edges. Arrows and bullets share
+-- the ammunition symbol (there's no bullet one); the tooltip says which.
 local BAG_ICONS = {
   vendor = "Interface\\GossipFrame\\VendorGossipIcon",
   repair = "Interface\\Minimap\\Tracking\\Repair",
   reagent = "Interface\\Minimap\\Tracking\\Reagents",
-  arrow = { 2512, "Interface\\Icons\\INV_Ammo_Arrow_02" },
-  bullet = { 2516, "Interface\\Icons\\INV_Ammo_Bullet_02" },
+  arrow = "Interface\\Minimap\\Tracking\\Ammunition",
+  bullet = "Interface\\Minimap\\Tracking\\Ammunition",
 }
 
-local function KindIcon(k)
-  local icon = BAG_ICONS[DataKey(k)]
-  if type(icon) == "table" then
-    local get = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
-    local ok, tex = pcall(get, icon[1])
-    return ok and tex or icon[2]
-  end
-  return icon
-end
+local function KindIcon(k) return BAG_ICONS[DataKey(k)] end
 
 -- Every button made for a kind, wherever it lives, so the ammo switch and the options
 -- can reach them: { button, kind, set = function(button) redraws its icon or label }.
@@ -751,7 +716,7 @@ local function CreateBagBar()
     b.icon:SetPoint("CENTER")
     Track(b, k, function(self) self.icon:SetTexture(KindIcon(k)) end, function() return bagBar.tipAnchor end)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    b:SetScript("OnClick", function(_, button) OnKindClick(k, button) end)
+    b:SetScript("OnClick", function(self, button) OnKindClick(k, button, self) end)
     b:SetScript("OnEnter", function(self) ShowTooltip(self, k, bagBar.tipAnchor) end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     b:SetScript("OnMouseDown", function(self) self.icon:SetPoint("CENTER", 1, -1) end)
@@ -784,7 +749,7 @@ local function RegisterBaganator()
       pcall(Baganator.Skins.AddFrame, "IconButton", b, { "vendorpoint" })
     end
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    b:SetScript("OnClick", function(_, button) OnKindClick(k, button) end)
+    b:SetScript("OnClick", function(self, button) OnKindClick(k, button, self) end)
     b:SetScript("OnEnter", function(self) ShowTooltip(self, k, "ANCHOR_TOP") end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     b:SetShown(KindEnabled(k))
@@ -855,7 +820,7 @@ local function CreateFloating()
     b:SetSize(78, 22)
     Track(b, k, function(self) self:SetText(Label(k)) end)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    b:SetScript("OnClick", function(_, button) OnKindClick(k, button) end)
+    b:SetScript("OnClick", function(self, button) OnKindClick(k, button, self) end)
     b:SetScript("OnEnter", function(self) ShowTooltip(self, k) end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     b:RegisterForDrag("LeftButton")
@@ -881,9 +846,20 @@ end
 VP.KINDS = KINDS
 VP.KindEnabled = KindEnabled
 VP.SetKindEnabled = function(k, on)
+  -- The right-click menu lives on the buttons, so the last one can't go.
+  if not on then
+    local others = 0
+    for _, o in ipairs(KINDS) do if o ~= k and KindEnabled(o) then others = others + 1 end end
+    if others == 0 then
+      Print("Keep at least one button: the right-click menu lives on them.")
+      if VP.RefreshOptions then VP.RefreshOptions() end
+      return
+    end
+  end
   VendorPointCharDB.buttons = VendorPointCharDB.buttons or {}
   VendorPointCharDB.buttons[k.key] = on and true or false
   ApplyButtons()
+  if VP.RefreshOptions then VP.RefreshOptions() end
 end
 VP.AmmoKind = AmmoKind
 VP.SetAmmo = SetAmmo
@@ -891,6 +867,38 @@ VP.FloatingShown = function() return VendorPointCharDB.floating == true end
 VP.SetFloating = function(on)
   VendorPointCharDB.floating = on and true or false
   if frame then frame:SetShown(VendorPointCharDB.floating) end
+  if VP.RefreshOptions then VP.RefreshOptions() end
+end
+
+-- Right-click on any button: tick which buttons show, arrows or bullets for Ammo, the
+-- floating frame, and a link to the full options page. Blizzard's menu (MenuUtil), the
+-- same one EllesmereUI Bags and Baganator use; the options page if it's missing.
+VP.ShowMenu = function(owner)
+  GameTooltip:Hide()
+  if not (MenuUtil and MenuUtil.CreateContextMenu) then
+    if VP.OpenOptions then VP.OpenOptions() end
+    return
+  end
+  MenuUtil.CreateContextMenu(owner or UIParent, function(_, root)
+    root:CreateTitle("VendorPoint buttons")
+    for _, k in ipairs(KINDS) do
+      root:CreateCheckbox(k.label,
+        function() return KindEnabled(k) end,
+        function() VP.SetKindEnabled(k, not KindEnabled(k)) end)
+    end
+    root:CreateDivider()
+    root:CreateTitle("Ammo looks for")
+    for _, which in ipairs({ "arrow", "bullet" }) do
+      root:CreateRadio(AMMO[which].label,
+        function() return AmmoKind() == which end,
+        function() SetAmmo(which) end)
+    end
+    root:CreateDivider()
+    root:CreateCheckbox("Floating frame",
+      function() return VP.FloatingShown() end,
+      function() VP.SetFloating(not VP.FloatingShown()) end)
+    root:CreateButton("Options...", function() if VP.OpenOptions then VP.OpenOptions() end end)
+  end)
 end
 
 ---------------------------------------------------------------------------
@@ -910,7 +918,7 @@ ev:SetScript("OnEvent", function(self, event, arg1)
     self:UnregisterEvent("ADDON_LOADED")
     VendorPointCharDB = VendorPointCharDB or {}
     VendorPointDB = VendorPointDB or {}
-    VendorPointDB.hidden = VendorPointDB.hidden or {}
+    VendorPointDB.hidden = nil -- 1.2-1.3 right-click hide list; hiding is gone
     VendorPointCharDB.hidden = nil -- 0.1.0 key, replaced by .floating
     local ok, err = pcall(CreateBagBar)
     if not ok then Print("Couldn't build the bag icons: " .. tostring(err)) end
@@ -939,8 +947,7 @@ end)
 local function Help()
   Print("/vp vendor | repair | reagent | ammo - pin the nearest")
   Print("/vp arrows | bullets - what the ammo button looks for")
-  Print("/vp config - choose which buttons show")
-  Print("/vp hidden - list hidden NPCs; /vp unhide - bring them all back")
+  Print("/vp config - choose which buttons show (or right-click a button)")
   Print("/vp side inside | bottom | top | left | right - where the bag icons sit")
   Print("/vp frame - show/hide the floating frame; /vp lock | unlock | reset")
 end
@@ -950,15 +957,7 @@ SLASH_VENDORPOINT2 = "/vendorpoint"
 SlashCmdList.VENDORPOINT = function(msg)
   msg = (msg or ""):lower():match("^%s*(.-)%s*$")
   local cmd, arg = msg:match("^(%S*)%s*(.-)$")
-  if cmd == "hidden" then
-    local any = false
-    for id, name in pairs(VendorPointDB.hidden) do Print(string.format("hidden: %s (%d)", name, id)); any = true end
-    if not any then Print("Nothing hidden.") end
-  elseif cmd == "unhide" then
-    VendorPointDB.hidden = {}
-    hiddenStamp = hiddenStamp + 1
-    Print("Every hidden NPC can be picked again.")
-  elseif cmd == "vendor" or cmd == "repair" or cmd == "reagent" or cmd == "reagents" or cmd == "ammo" then
+  if cmd == "vendor" or cmd == "repair" or cmd == "reagent" or cmd == "reagents" or cmd == "ammo" then
     cmd = cmd == "reagents" and "reagent" or cmd
     for _, k in ipairs(KINDS) do if k.key == cmd then OnKindClick(k) end end
   elseif cmd == "arrows" or cmd == "bullets" then
