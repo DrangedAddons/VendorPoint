@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- **Reagents** button: pins the nearest NPC that sells class reagents (Rune of Teleportation and Portals, Arcane Powder, Ankh, candles, symbols, Demonic Figurine / Infernal Stone, druid seeds and berries). On by default.
+- **Ammo** button: pins the nearest arrow or bullet vendor. Right-click switches between arrows and bullets; until you pick, it follows your ranged weapon (gun = bullets). Shift-right-click hides the pinned one. On by default for hunters, warriors and rogues.
+- Options page (Options > AddOns > VendorPoint, or `/vp config`): turn each button on or off, choose arrows or bullets, show the floating frame. Per character. The bag window, Baganator row and floating frame all follow it.
+- `/vp reagent`, `/vp ammo`, `/vp arrows`, `/vp bullets`.
+- The DrangedHub page shows the new options page, with footer buttons for all four.
+
 ## 1.2.0
 
 - **Picks by the walk, not just the bird.** The 8 nearest as the bird flies get their walking distance worked out, and the shortest walk wins:

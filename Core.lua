@@ -1,6 +1,7 @@
--- VendorPoint: Vendor and Repair icons on the bag window, plus an optional floating frame.
--- A click pins the nearest friendly NPC of that kind on the map, named, through WaypointUI when it's installed.
--- Shift-click pins the next one, right-click hides the one pinned. NPC flags and spawns come
+-- VendorPoint: Vendor, Repair, Reagents and Ammo icons on the bag window, plus an optional
+-- floating frame; Options.lua picks which show. A click pins the nearest friendly NPC of that
+-- kind on the map, named, through WaypointUI when it's installed.
+-- Shift-click pins the next one, right-click hides the one pinned (on Ammo: switches arrows/bullets). NPC flags and spawns come
 -- from QuestieDB. The pick: the nearest few as the bird flies, then ranked by the walk there
 -- (Nav.lua: terrain, walls and roads), with a nudge for your own zone and for towns.
 local ADDON, VP = ...
@@ -21,10 +22,62 @@ local CAMP_BOT = {
   [254695] = true, -- Repair Bot
 }
 
+-- Reagent and ammo vendors have no NPC flag of their own. They're the NPCs QuestieDB lists
+-- as selling these items (the same item lists Questie's own Reagents / Ammo map filters use).
+local REAGENT_ITEMS = {
+  17031, 17032, 17020,                             -- Mage: Rune of Teleportation, Rune of Portals, Arcane Powder
+  17030,                                           -- Shaman: Ankh
+  17029, 17028,                                    -- Priest: Sacred Candle, Holy Candle
+  21177, 17033,                                    -- Paladin: Symbol of Kings, Symbol of Divinity
+  5565, 16583,                                     -- Warlock: Infernal Stone, Demonic Figurine
+  17034, 17026, 17035, 17021, 17038, 17036, 17037, -- Druid: seeds and berries
+}
+local ARROW_ITEMS = { 2512, 2515, 3030, 11285, 19316, 28053, 28056 } -- Rough ... Jagged, Ice Threaded
+local BULLET_ITEMS = { 2516, 2519, 3033, 11284, 19317, 28060, 28061 } -- Light Shot ... Accurate Slugs, Ice Threaded
+
+-- Classes that can fire a bow or gun get the Ammo button by default.
+local SHOOTERS = { HUNTER = true, WARRIOR = true, ROGUE = true }
+
+-- key: the setting; label: button text; flag: QuestieDB npcFlag, or items: what they sell.
+-- The ammo button looks up arrow or bullet vendors (AmmoKind), switched with a right-click.
 local KINDS = {
   { key = "vendor", label = "Vendor", flag = "VENDOR", noun = "vendor" },
   { key = "repair", label = "Repair", flag = "REPAIR", noun = "repairer" },
+  { key = "reagent", label = "Reagents", items = REAGENT_ITEMS, noun = "reagent vendor" },
+  { key = "ammo", label = "Ammo", ammo = true },
 }
+local AMMO = {
+  arrow = { label = "Arrows", noun = "arrow vendor", items = ARROW_ITEMS },
+  bullet = { label = "Bullets", noun = "bullet vendor", items = BULLET_ITEMS },
+}
+
+-- Arrows or bullets: the saved choice, else whatever the ranged slot holds (gun = bullets).
+local function AmmoKind()
+  local saved = VendorPointCharDB and VendorPointCharDB.ammo
+  if AMMO[saved] then return saved end
+  local id = GetInventoryItemID and GetInventoryItemID("player", 18)
+  local info = id and ((C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant)
+  if info then
+    local _, _, _, _, _, classID, subclassID = info(id)
+    if classID == 2 and subclassID == 3 then return "bullet" end
+  end
+  return "arrow"
+end
+
+-- The places list a kind reads ("vendor", "repair", "reagent", "arrow", "bullet").
+local function DataKey(k) return k.ammo and AmmoKind() or k.key end
+local function Noun(k) return k.ammo and AMMO[AmmoKind()].noun or k.noun end
+local function Label(k) return k.ammo and AMMO[AmmoKind()].label or k.label end
+
+local function KindEnabled(k)
+  local v = VendorPointCharDB and VendorPointCharDB.buttons and VendorPointCharDB.buttons[k.key]
+  if v ~= nil then return v end
+  if k.ammo then
+    local _, class = UnitClass("player")
+    return SHOOTERS[class] == true
+  end
+  return true
+end
 
 -- places[kind] = { { id, name, uiMapID, x, y, cont, wx, wy }, ... }. nil until built.
 local places
@@ -119,13 +172,29 @@ local function Build(done)
   end
 
   local masks = {}
-  for _, k in ipairs(KINDS) do masks[k.key] = flags[k.flag] end
+  for _, k in ipairs(KINDS) do if k.flag then masks[k.key] = flags[k.flag] end end
+  -- sells[npcId] = { reagent = true, arrow = true, ... } from QuestieDB's item vendor lists.
+  local sells = {}
+  local function AddSellers(key, items)
+    if not (ItemDB and type(ItemDB.vendors) == "function") then return end
+    for _, item in ipairs(items) do
+      local ok, npcs = pcall(ItemDB.vendors, item)
+      if ok and type(npcs) == "table" then
+        for _, npc in ipairs(npcs) do
+          sells[npc] = sells[npc] or {}
+          sells[npc][key] = true
+        end
+      end
+    end
+  end
+  for _, k in ipairs(KINDS) do if k.items then AddSellers(k.key, k.items) end end
+  for key, a in pairs(AMMO) do AddSellers(key, a.items) end
   -- Townsfolk: several of these close together is a town or camp, with roads to it.
   local serviceMask = 0
   for _, f in ipairs({ "VENDOR", "REPAIR", "INNKEEPER", "FLIGHT_MASTER", "BANKER", "AUCTIONEER", "STABLEMASTER" }) do
     if flags[f] then serviceMask = bit.bor(serviceMask, flags[f]) end
   end
-  local out = { vendor = {}, repair = {}, service = {} }
+  local out = { vendor = {}, repair = {}, reagent = {}, arrow = {}, bullet = {}, service = {} }
   local ids = NpcDB.GetAllIds()
   local templates = QuestieFactionTemplates()
   local mine = UnitFactionGroup("player")
@@ -136,11 +205,13 @@ local function Build(done)
     for i = 1, #ids do
       local id = ids[i]
       local f = not CAMP_BOT[id] and NpcDB.npcFlags(id)
-      if type(f) == "number" and f > 0 then
+      local sold = not CAMP_BOT[id] and sells[id]
+      if type(f) ~= "number" then f = 0 end
+      if f > 0 or sold then
         local isVendor = masks.vendor and bit.band(f, masks.vendor) ~= 0
         local isRepair = masks.repair and bit.band(f, masks.repair) ~= 0
         local isService = bit.band(f, serviceMask) ~= 0
-        if isService then
+        if isService or sold then
           local name = NpcDB.name(id)
           if type(name) == "string" and name ~= "" and name:sub(1, 5) ~= "[DND]"
             and FriendlyNpc(id, templates, myMask) then
@@ -158,7 +229,8 @@ local function Build(done)
                         local p = { id = id, name = name, uiMapID = uiMap, x = x, y = y, cont = cont, wx = wx, wy = wy }
                         if isVendor then out.vendor[#out.vendor + 1] = p end
                         if isRepair then out.repair[#out.repair + 1] = p end
-                        out.service[#out.service + 1] = p
+                        if sold then for key in pairs(sold) do out[key][#out[key] + 1] = p end end
+                        if isService then out.service[#out.service + 1] = p end
                       end
                     end
                   end
@@ -345,25 +417,26 @@ local cycle = { kind = nil, index = 0, wx = nil, wy = nil }
 local lastPinned = {} -- [kind] = place, for right-click to hide
 
 local function PinNearest(kindInfo, next)
-  local list, why = Ranked(kindInfo.key)
+  local key = DataKey(kindInfo)
+  local list, why = Ranked(key)
   if not list then Print(why) return end
-  if #list == 0 then Print("No " .. kindInfo.noun .. " on this continent in Questie's data.") return end
+  if #list == 0 then Print("No " .. Noun(kindInfo) .. " on this continent in Questie's data.") return end
 
   local _, px, py = PlayerWorld()
   local moved = not cycle.wx or math.sqrt((px - cycle.wx) ^ 2 + (py - cycle.wy) ^ 2) > 50
-  if next and cycle.kind == kindInfo.key and not moved then
+  if next and cycle.kind == key and not moved then
     cycle.index = cycle.index % #list + 1
   else
     cycle.index = 1
     cycle.wx, cycle.wy = px, py
   end
-  cycle.kind = kindInfo.key
+  cycle.kind = key
 
   local e = list[cycle.index]
   local p = e.place
   if Pin(p) then
-    lastPinned[kindInfo.key] = p
-    Print(string.format("%s #%d: %s, %s (%.0f, %.0f) - %s%s.", kindInfo.label, cycle.index, p.name,
+    lastPinned[key] = p
+    Print(string.format("%s #%d: %s, %s (%.0f, %.0f) - %s%s.", Label(kindInfo), cycle.index, p.name,
       ZoneName(p.uiMapID), p.x, p.y, Distance(e), e.town and ", in town" or ""))
   end
 end
@@ -371,22 +444,37 @@ end
 -- Right-click: never pick this NPC again (the one last pinned, or else the current best),
 -- and pin the next one. /vp unhide brings them back.
 local function HideAndNext(kindInfo)
-  local p = lastPinned[kindInfo.key]
+  local key = DataKey(kindInfo)
+  local p = lastPinned[key]
   if not p then
-    local list = Ranked(kindInfo.key)
+    local list = Ranked(key)
     p = list and list[1] and list[1].place
   end
   if not p then return end
   VendorPointDB.hidden = VendorPointDB.hidden or {}
   VendorPointDB.hidden[p.id] = p.name
   hiddenStamp = hiddenStamp + 1
-  lastPinned[kindInfo.key] = nil
+  lastPinned[key] = nil
   Print(string.format("%s won't be picked again (/vp unhide to undo).", p.name))
   PinNearest(kindInfo, false)
 end
 
+local UpdateAmmoIcons -- set in the bag window section
+
+-- Ammo button's right-click: arrows <-> bullets. Saved per character.
+local function SetAmmo(which)
+  VendorPointCharDB.ammo = which or (AmmoKind() == "arrow" and "bullet" or "arrow")
+  if UpdateAmmoIcons then UpdateAmmoIcons() end
+  if VP.RefreshOptions then VP.RefreshOptions() end
+  Print("Ammo button now finds " .. AMMO[VendorPointCharDB.ammo].noun .. "s.")
+end
+
 local function OnKindClick(kindInfo, button)
   local next = IsShiftKeyDown()
+  if kindInfo.ammo and button == "RightButton" and not next then
+    SetAmmo()
+    return
+  end
   local run = button == "RightButton" and HideAndNext or function(k) PinNearest(k, next) end
   if places then run(kindInfo) return end
   Print("Reading Questie's NPC list...")
@@ -400,9 +488,9 @@ end
 ---------------------------------------------------------------------------
 local function ShowTooltip(btn, kindInfo, anchor)
   GameTooltip:SetOwner(btn, anchor or "ANCHOR_TOP")
-  GameTooltip:AddLine("Nearest " .. kindInfo.noun)
+  GameTooltip:AddLine("Nearest " .. Noun(kindInfo))
   if places then
-    local list = Ranked(kindInfo.key)
+    local list = Ranked(DataKey(kindInfo))
     if list and #list > 0 then
       for i = 1, math.min(3, #list) do
         local p = list[i].place
@@ -415,8 +503,18 @@ local function ShowTooltip(btn, kindInfo, anchor)
     GameTooltip:AddLine("Click to look it up.", 0.8, 0.8, 0.8)
   end
   GameTooltip:AddLine("Click: pin the nearest. Shift-click: the next one.", 0.5, 0.8, 1, true)
-  GameTooltip:AddLine("Right-click: hide the pinned one and pin the next.", 0.5, 0.8, 1, true)
+  if kindInfo.ammo then
+    GameTooltip:AddLine("Right-click: switch to " .. (AmmoKind() == "arrow" and "bullets" or "arrows") .. ".", 0.5, 0.8, 1, true)
+    GameTooltip:AddLine("Shift-right-click: hide the pinned one and pin the next.", 0.5, 0.8, 1, true)
+  else
+    GameTooltip:AddLine("Right-click: hide the pinned one and pin the next.", 0.5, 0.8, 1, true)
+  end
   GameTooltip:Show()
+end
+
+-- Redraws the tooltip if it's up on this button (after the ammo switch).
+local function RefreshTooltip(btn, kindInfo, anchor)
+  if GameTooltip:IsOwned(btn) then ShowTooltip(btn, kindInfo, anchor) end
 end
 
 ---------------------------------------------------------------------------
@@ -463,13 +561,24 @@ local function FindCandidates()
   return list
 end
 
+-- How many bag buttons are turned on in the options.
+local function ShownCount()
+  local n = 0
+  for _, b in ipairs(bagBar.buttons) do if KindEnabled(b.kind) then n = n + 1 end end
+  return n
+end
+
 local function LayoutButtons(w, h, point, relPoint, dx, dy)
   local prev
   for _, b in ipairs(bagBar.buttons) do
-    b:SetSize(w, h)
-    b:ClearAllPoints()
-    if prev then b:SetPoint(point, prev, relPoint, dx, dy) else b:SetPoint(point, bagBar) end
-    prev = b
+    local on = KindEnabled(b.kind)
+    b:SetShown(on)
+    if on then
+      b:SetSize(w, h)
+      b:ClearAllPoints()
+      if prev then b:SetPoint(point, prev, relPoint, dx, dy) else b:SetPoint(point, bagBar) end
+      prev = b
+    end
   end
 end
 
@@ -492,7 +601,10 @@ local function PlaceInEUIHeader()
   bagBar:ClearAllPoints()
   bagBar:SetPoint("RIGHT", edge, "LEFT", -6, 0)
   bagBar:SetFrameLevel(header:GetFrameLevel() + 5)
-  bagBar:SetSize(28 * #bagBar.buttons + 4 * (#bagBar.buttons - 1), 22)
+  -- With every button turned off the bar stays as a 1 px spacer, so EllesmereUI's search box
+  -- keeps its anchor.
+  local n = ShownCount()
+  bagBar:SetSize(math.max(1, 28 * n + 4 * (n - 1)), 22)
   LayoutButtons(28, 22, "LEFT", "RIGHT", 4, 0)
   bagBar.tipAnchor = "ANCHOR_BOTTOM"
   bagBar:Show()
@@ -516,7 +628,8 @@ local function PlaceInCombinedBags(target)
   if not (search and search:IsVisible()) then return false end
   local sl, tl = search:GetLeft(), target:GetLeft()
   if not (sl and tl) or sl <= tl then return false end
-  local n = #bagBar.buttons
+  local n = ShownCount()
+  if n == 0 then bagBar:Hide(); return true end
   local room = sl - tl - 14            -- frame border on the left, gap before the search
   local w = math.min(28, math.floor((room - 2 * (n - 1)) / n))
   if w < 16 then return false end
@@ -554,7 +667,9 @@ local function Place()
   local strata = target:GetFrameStrata()
   bagBar:SetFrameStrata(LOW_STRATA[strata] and "HIGH" or strata)
   bagBar:SetFrameLevel(target:GetFrameLevel() + 20)
-  if s[5] == "LEFT" then bagBar:SetSize(66, 24) else bagBar:SetSize(32, 50) end
+  local n = ShownCount()
+  if n == 0 then bagBar:Hide(); return end
+  if s[5] == "LEFT" then bagBar:SetSize(32 * n + 2 * (n - 1), 24) else bagBar:SetSize(32, 24 * n + 2 * (n - 1)) end
   LayoutButtons(32, 24, s[5], s[6], s[7], s[8])
   bagBar.tipAnchor = s[9]
   bagBar:Show()
@@ -584,10 +699,43 @@ end
 
 -- The game's own map symbols for these NPCs (Questie's townsfolk menu uses the same
 -- tracking art), so the vendor bag isn't mistaken for EllesmereUI's junk coin.
+-- Ammo shows the arrow or bullet it looks for, from the item itself.
 local BAG_ICONS = {
   vendor = "Interface\\GossipFrame\\VendorGossipIcon",
   repair = "Interface\\Minimap\\Tracking\\Repair",
+  reagent = "Interface\\Minimap\\Tracking\\Reagents",
+  arrow = { 2512, "Interface\\Icons\\INV_Ammo_Arrow_02" },
+  bullet = { 2516, "Interface\\Icons\\INV_Ammo_Bullet_02" },
 }
+
+local function KindIcon(k)
+  local icon = BAG_ICONS[DataKey(k)]
+  if type(icon) == "table" then
+    local get = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+    local ok, tex = pcall(get, icon[1])
+    return ok and tex or icon[2]
+  end
+  return icon
+end
+
+-- Every button made for a kind, wherever it lives, so the ammo switch and the options
+-- can reach them: { button, kind, set = function(button) redraws its icon or label }.
+local made = {}
+local baganatorAPI
+
+UpdateAmmoIcons = function()
+  for _, m in ipairs(made) do
+    if m.kind.ammo then
+      m.set(m.button)
+      RefreshTooltip(m.button, m.kind, m.anchor and m.anchor())
+    end
+  end
+end
+
+local function Track(b, k, set, anchor)
+  made[#made + 1] = { button = b, kind = k, set = set, anchor = anchor }
+  set(b)
+end
 
 local function CreateBagBar()
   bagBar = CreateFrame("Frame", "VendorPointBagBar", UIParent)
@@ -596,11 +744,12 @@ local function CreateBagBar()
   for _, k in ipairs(KINDS) do
     -- The game's red panel button with the symbol on it, same as in Baganator's row.
     local b = CreateFrame("Button", nil, bagBar, "UIPanelButtonTemplate")
+    b.kind = k
     b:SetSize(28, 22)
     b.icon = b:CreateTexture(nil, "OVERLAY")
     b.icon:SetSize(16, 16)
     b.icon:SetPoint("CENTER")
-    b.icon:SetTexture(BAG_ICONS[k.key])
+    Track(b, k, function(self) self.icon:SetTexture(KindIcon(k)) end, function() return bagBar.tipAnchor end)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetScript("OnClick", function(_, button) OnKindClick(k, button) end)
     b:SetScript("OnEnter", function(self) ShowTooltip(self, k, bagBar.tipAnchor) end)
@@ -612,22 +761,25 @@ local function CreateBagBar()
   bagBar:Hide()
 end
 
--- Baganator: two buttons in its backpack's bottom-left row, through its own API
+-- Baganator: our buttons in its backpack's bottom-left row, through its own API
 -- (Baganator.API.RegisterRegion), styled by the active Baganator skin like its others.
+local baganatorButtons = {}
 local function RegisterBaganator()
   local api = Baganator and Baganator.API
   if not (api and api.RegisterRegion) then return end
+  baganatorAPI = api
   -- Built under a hidden holder so they never flash on screen; Baganator reparents
   -- them into its row (it only places buttons whose own shown flag is set).
   local holder = CreateFrame("Frame")
   holder:Hide()
   for _, k in ipairs(KINDS) do
     local b = CreateFrame("Button", nil, holder, "UIPanelButtonTemplate")
+    b.kind = k
     b:SetSize(32, 22)
     b.Icon = b:CreateTexture(nil, "ARTWORK")
     b.Icon:SetSize(16, 16)
     b.Icon:SetPoint("CENTER")
-    b.Icon:SetTexture(BAG_ICONS[k.key])
+    Track(b, k, function(self) self.Icon:SetTexture(KindIcon(k)) end, function() return "ANCHOR_TOP" end)
     if Baganator.Skins and Baganator.Skins.AddFrame then
       pcall(Baganator.Skins.AddFrame, "IconButton", b, { "vendorpoint" })
     end
@@ -635,7 +787,9 @@ local function RegisterBaganator()
     b:SetScript("OnClick", function(_, button) OnKindClick(k, button) end)
     b:SetScript("OnEnter", function(self) ShowTooltip(self, k, "ANCHOR_TOP") end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetShown(KindEnabled(k))
     api.RegisterRegion("VendorPoint " .. k.label, "vendorpoint_" .. k.key, "backpack", "bottom_left", b)
+    baganatorButtons[#baganatorButtons + 1] = b
   end
   inBaganatorRow = true
   if api.RequestLayoutUpdate then api.RequestLayoutUpdate() end
@@ -656,6 +810,21 @@ local function ApplyPos()
   local p = VendorPointCharDB.pos
   if p then frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
   else frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end
+end
+
+-- Lines up the turned-on buttons and sizes the frame to them.
+local function LayoutFloating()
+  local prev, n = nil, 0
+  for _, b in ipairs(frame.buttons) do
+    local on = KindEnabled(b.kind)
+    b:SetShown(on)
+    if on then
+      b:ClearAllPoints()
+      if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0) else b:SetPoint("LEFT", frame, "LEFT", 6, 0) end
+      prev, n = b, n + 1
+    end
+  end
+  frame:SetSize(math.max(1, n) * 82 + 8, 34)
 end
 
 local function CreateFloating()
@@ -679,12 +848,12 @@ local function CreateFloating()
   frame:SetScript("OnDragStart", StartMove)
   frame:SetScript("OnDragStop", StopMove)
 
-  local prev
+  frame.buttons = {}
   for _, k in ipairs(KINDS) do
     local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    b.kind = k
     b:SetSize(78, 22)
-    b:SetText(k.label)
-    if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0) else b:SetPoint("LEFT", frame, "LEFT", 6, 0) end
+    Track(b, k, function(self) self:SetText(Label(k)) end)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetScript("OnClick", function(_, button) OnKindClick(k, button) end)
     b:SetScript("OnEnter", function(self) ShowTooltip(self, k) end)
@@ -692,11 +861,36 @@ local function CreateFloating()
     b:RegisterForDrag("LeftButton")
     b:SetScript("OnDragStart", StartMove)
     b:SetScript("OnDragStop", StopMove)
-    prev = b
+    frame.buttons[#frame.buttons + 1] = b
   end
+  LayoutFloating()
 
   ApplyPos()
   frame:SetShown(VendorPointCharDB.floating == true)
+end
+
+-- After a button is turned on or off in the options: every place they live follows.
+local function ApplyButtons()
+  if bagBar then Place() end
+  for _, b in ipairs(baganatorButtons) do b:SetShown(KindEnabled(b.kind)) end
+  if baganatorAPI and baganatorAPI.RequestLayoutUpdate then pcall(baganatorAPI.RequestLayoutUpdate) end
+  if frame then LayoutFloating() end
+end
+
+-- For Options.lua.
+VP.KINDS = KINDS
+VP.KindEnabled = KindEnabled
+VP.SetKindEnabled = function(k, on)
+  VendorPointCharDB.buttons = VendorPointCharDB.buttons or {}
+  VendorPointCharDB.buttons[k.key] = on and true or false
+  ApplyButtons()
+end
+VP.AmmoKind = AmmoKind
+VP.SetAmmo = SetAmmo
+VP.FloatingShown = function() return VendorPointCharDB.floating == true end
+VP.SetFloating = function(on)
+  VendorPointCharDB.floating = on and true or false
+  if frame then frame:SetShown(VendorPointCharDB.floating) end
 end
 
 ---------------------------------------------------------------------------
@@ -705,7 +899,13 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:SetScript("OnEvent", function(self, event, arg1)
+  -- A new bow or gun changes what the ammo button looks for, unless you picked one.
+  if event == "PLAYER_EQUIPMENT_CHANGED" then
+    if arg1 == 18 and VendorPointCharDB and not VendorPointCharDB.ammo then UpdateAmmoIcons() end
+    return
+  end
   if event == "ADDON_LOADED" and arg1 == ADDON then
     self:UnregisterEvent("ADDON_LOADED")
     VendorPointCharDB = VendorPointCharDB or {}
@@ -737,7 +937,9 @@ ev:SetScript("OnEvent", function(self, event, arg1)
 end)
 
 local function Help()
-  Print("/vp vendor | repair - pin the nearest")
+  Print("/vp vendor | repair | reagent | ammo - pin the nearest")
+  Print("/vp arrows | bullets - what the ammo button looks for")
+  Print("/vp config - choose which buttons show")
   Print("/vp hidden - list hidden NPCs; /vp unhide - bring them all back")
   Print("/vp side inside | bottom | top | left | right - where the bag icons sit")
   Print("/vp frame - show/hide the floating frame; /vp lock | unlock | reset")
@@ -756,8 +958,13 @@ SlashCmdList.VENDORPOINT = function(msg)
     VendorPointDB.hidden = {}
     hiddenStamp = hiddenStamp + 1
     Print("Every hidden NPC can be picked again.")
-  elseif cmd == "vendor" or cmd == "repair" then
+  elseif cmd == "vendor" or cmd == "repair" or cmd == "reagent" or cmd == "reagents" or cmd == "ammo" then
+    cmd = cmd == "reagents" and "reagent" or cmd
     for _, k in ipairs(KINDS) do if k.key == cmd then OnKindClick(k) end end
+  elseif cmd == "arrows" or cmd == "bullets" then
+    SetAmmo(cmd == "arrows" and "arrow" or "bullet")
+  elseif cmd == "config" or cmd == "options" then
+    if VP.OpenOptions then VP.OpenOptions() else Print("The options page isn't available in this client.") end
   elseif cmd == "side" then
     if arg == "header" or arg == "inside" then
       VendorPointCharDB.side = nil; Place(); Print("Bag icons back inside the bag window where there's a spot for them.")
@@ -771,6 +978,7 @@ SlashCmdList.VENDORPOINT = function(msg)
   elseif cmd == "frame" then
     VendorPointCharDB.floating = not frame:IsShown()
     frame:SetShown(VendorPointCharDB.floating)
+    if VP.RefreshOptions then VP.RefreshOptions() end
     Print(VendorPointCharDB.floating and "Floating frame shown." or "Floating frame hidden.")
   elseif cmd == "lock" then
     VendorPointCharDB.locked = true; Print("Frame locked.")

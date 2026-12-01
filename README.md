@@ -1,6 +1,8 @@
 # VendorPoint
 
-WoW Forever addon: **Vendor** and **Repair** buttons on your bag window. Click one and it pins the nearest friendly vendor or repairer on your map, with the NPC's name.
+WoW Forever addon: **Vendor**, **Repair**, **Reagents** and **Ammo** buttons on your bag window. Click one and it pins the nearest friendly NPC of that kind on your map, with the NPC's name.
+
+Which buttons show is up to you: Options > AddOns > VendorPoint (or `/vp config`). Vendor, Repair and Reagents are on by default; Ammo is on for hunters, warriors and rogues.
 
 ## Where the buttons go
 
@@ -17,6 +19,7 @@ They show and hide with the bags. A floating frame with the same two buttons is 
 - **Click**: pins the nearest one. Chat says who, where, and how far you walk (`Repair #1: Name, Zone (x, y) - 140 yd by road (90 direct), in town`).
 - **Shift-click**: pins the next one down the list. It starts over on a plain click or once you've moved about 50 yards.
 - **Right-click**: never pick the pinned NPC again and pin the next one (`/vp unhide` undoes it).
+- **Ammo button**: right-click switches between arrow and bullet vendors; shift-right-click hides the pinned one. Until you pick, it follows your ranged weapon (gun = bullets).
 - **Hover**: lists the three best with zone and walking distance.
 - With **WaypointUI** installed the waypoint carries the NPC's name; otherwise it's a normal map pin with the tracking arrow.
 
@@ -24,7 +27,9 @@ They show and hide with the bags. A floating frame with the same two buttons is 
 
 | Command | What it does |
 | --- | --- |
-| `/vp vendor`, `/vp repair` | Pin the nearest (for macros) |
+| `/vp vendor`, `/vp repair`, `/vp reagent`, `/vp ammo` | Pin the nearest (for macros) |
+| `/vp arrows`, `/vp bullets` | What the Ammo button looks for |
+| `/vp config` | Options page: which buttons show |
 | `/vp side inside \| bottom \| top \| left \| right` | Where the bag buttons sit (`inside` = in the window where there's a spot) |
 | `/vp frame` | Show or hide the floating frame |
 | `/vp lock`, `/vp unlock`, `/vp reset` | Floating frame position |
@@ -34,7 +39,7 @@ Settings are per character; hidden NPCs are shared across your characters.
 
 ## How it picks
 
-1. Every friendly vendor (or repairer) on your continent, nearest first as the bird flies.
+1. Every friendly NPC of that kind on your continent, nearest first as the bird flies. Vendors and repairers come from Questie's NPC flags. Reagent and ammo vendors are the NPCs Questie lists as selling class reagents (runes, powder, candles, symbols, ankhs, seeds) or arrows / bullets.
 2. The nearest 8 get their walk worked out: straight there if the terrain allows (cliffs, steep ground and walls block it, water is slower), otherwise along the roads.
 3. Another zone counts 10% further, a town or camp 10% closer. No walk found (across the sea) counts three times the distance.
 4. The shortest result is pinned.
@@ -53,7 +58,7 @@ It writes nothing when the data is already from that version (`--force` rebuilds
 
 ## Requirements
 
-- [Questie](https://www.curseforge.com/wow/addons/questie) for NPC locations. VendorPoint reads the vendor and repair flags and spawn points from its database (QuestieDB), filtered to your faction.
+- [Questie](https://www.curseforge.com/wow/addons/questie) for NPC locations. VendorPoint reads the vendor and repair flags, who sells what, and spawn points from its database (QuestieDB), filtered to your faction.
 - Optional: [WaypointUI](https://www.curseforge.com/wow/addons/waypointui) for named waypoints, EllesmereUI Bags or Baganator for the in-window buttons.
 
 ## Limits
