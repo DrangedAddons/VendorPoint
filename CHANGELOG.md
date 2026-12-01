@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- **Trainer** button: pins the nearest trainer for your class, with the game's class-trainer map symbol. Hunters also get pet trainers and warlocks demon trainers. The list comes from Questie's class trainer list for this client, plus any trainer titled "<Your class> Trainer" it misses. On by default; in the right-click menu and options page like the rest.
+- `/vp trainer`.
+
 ## 1.4.0
 
 - **Right-click** any button for a menu: tick which buttons show, arrows or bullets for Ammo, the floating frame, and a link to the options page. The last button can't be turned off, since the menu lives on them.

@@ -1,8 +1,8 @@
 # VendorPoint
 
-WoW Forever addon: **Vendor**, **Repair**, **Reagents** and **Ammo** buttons on your bag window. Click one and it pins the nearest friendly NPC of that kind on your map, with the NPC's name.
+WoW Forever addon: **Vendor**, **Repair**, **Reagents**, **Ammo** and class **Trainer** buttons on your bag window. Click one and it pins the nearest friendly NPC of that kind on your map, with the NPC's name.
 
-Which buttons show is up to you: Options > AddOns > VendorPoint (or `/vp config`). Vendor, Repair and Reagents are on by default; Ammo is on for hunters, warriors and rogues.
+Which buttons show is up to you: Options > AddOns > VendorPoint (or `/vp config`). Vendor, Repair, Reagents and Trainer are on by default; Ammo is on for hunters, warriors and rogues.
 
 ## Where the buttons go
 
@@ -27,7 +27,7 @@ They show and hide with the bags. A floating frame with the same two buttons is 
 
 | Command | What it does |
 | --- | --- |
-| `/vp vendor`, `/vp repair`, `/vp reagent`, `/vp ammo` | Pin the nearest (for macros) |
+| `/vp vendor`, `/vp repair`, `/vp reagent`, `/vp ammo`, `/vp trainer` | Pin the nearest (for macros) |
 | `/vp arrows`, `/vp bullets` | What the Ammo button looks for |
 | `/vp config` | Options page: which buttons show |
 | `/vp side inside \| bottom \| top \| left \| right` | Where the bag buttons sit (`inside` = in the window where there's a spot) |
@@ -38,7 +38,7 @@ Settings are per character.
 
 ## How it picks
 
-1. Every friendly NPC of that kind on your continent, nearest first as the bird flies. Vendors and repairers come from Questie's NPC flags. Reagent and ammo vendors are the NPCs Questie lists as selling class reagents (runes, powder, candles, symbols, ankhs, seeds) or arrows / bullets.
+1. Every friendly NPC of that kind on your continent, nearest first as the bird flies. Vendors and repairers come from Questie's NPC flags. Reagent and ammo vendors are the NPCs Questie lists as selling class reagents (runes, powder, candles, symbols, ankhs, seeds) or arrows / bullets. Class trainers come from Questie's class trainer list for your class (hunters also get pet trainers, warlocks demon trainers), plus any trainer titled "<Your class> Trainer".
 2. The nearest 8 get their walk worked out: straight there if the terrain allows (cliffs, steep ground and walls block it, water is slower), otherwise along the roads.
 3. Another zone counts 10% further, a town or camp 10% closer. No walk found (across the sea) counts three times the distance.
 4. The shortest result is pinned.

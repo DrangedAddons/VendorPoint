@@ -49,6 +49,7 @@ local TIPS = {
   repair = "Merchants who repair.",
   reagent = "Merchants who sell class reagents: runes and powder, candles, symbols, ankhs, seeds and berries.",
   ammo = "Merchants who sell arrows or bullets (choose below, or right-click any button).",
+  trainer = "Your class's trainer (hunters also get pet trainers, warlocks demon trainers).",
 }
 
 local built = false

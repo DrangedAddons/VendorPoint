@@ -1,4 +1,4 @@
--- VendorPoint: Vendor, Repair, Reagents and Ammo icons on the bag window, plus an optional
+-- VendorPoint: Vendor, Repair, Reagents, Ammo and class Trainer icons on the bag window, plus an optional
 -- floating frame; Options.lua picks which show. A click pins the nearest friendly NPC of that
 -- kind on the map, named, through WaypointUI when it's installed.
 -- Shift-click pins the next one; right-click opens a menu to pick which buttons show and arrows/bullets. NPC flags and spawns come
@@ -45,6 +45,7 @@ local KINDS = {
   { key = "repair", label = "Repair", flag = "REPAIR", noun = "repairer" },
   { key = "reagent", label = "Reagents", items = REAGENT_ITEMS, noun = "reagent vendor" },
   { key = "ammo", label = "Ammo", ammo = true },
+  { key = "trainer", label = "Trainer", noun = "class trainer" },
 }
 local AMMO = {
   arrow = { label = "Arrows", noun = "arrow vendor", items = ARROW_ITEMS },
@@ -189,12 +190,27 @@ local function Build(done)
   end
   for _, k in ipairs(KINDS) do if k.items then AddSellers(k.key, k.items) end end
   for key, a in pairs(AMMO) do AddSellers(key, a.items) end
+  -- Class trainers for this character's class: Questie's own list for this client (its
+  -- Townsfolk module, which also counts hunter pet and warlock demon trainers), plus any
+  -- trainer-flagged NPC titled "<Class> Trainer" that list misses.
+  local _, classToken = UnitClass("player")
+  local trainerOf = {}
+  local okT, townsfolk = pcall(QuestieLoader.ImportModule, QuestieLoader, "Townsfolk")
+  if okT and type(townsfolk) == "table" and type(townsfolk.GetClassTrainers) == "function" then
+    local okL, all = pcall(townsfolk.GetClassTrainers)
+    local mineList = okL and type(all) == "table" and classToken and all[classToken]
+    if type(mineList) == "table" then
+      for _, npc in ipairs(mineList) do trainerOf[npc] = true end
+    end
+  end
+  local trainerTitle = classToken and (classToken:sub(1, 1) .. classToken:sub(2):lower() .. " Trainer")
+  local trainerFlag = flags.TRAINER
   -- Townsfolk: several of these close together is a town or camp, with roads to it.
   local serviceMask = 0
   for _, f in ipairs({ "VENDOR", "REPAIR", "INNKEEPER", "FLIGHT_MASTER", "BANKER", "AUCTIONEER", "STABLEMASTER" }) do
     if flags[f] then serviceMask = bit.bor(serviceMask, flags[f]) end
   end
-  local out = { vendor = {}, repair = {}, reagent = {}, arrow = {}, bullet = {}, service = {} }
+  local out = { vendor = {}, repair = {}, reagent = {}, arrow = {}, bullet = {}, trainer = {}, service = {} }
   local ids = NpcDB.GetAllIds()
   local templates = QuestieFactionTemplates()
   local mine = UnitFactionGroup("player")
@@ -207,11 +223,16 @@ local function Build(done)
       local f = not CAMP_BOT[id] and NpcDB.npcFlags(id)
       local sold = not CAMP_BOT[id] and sells[id]
       if type(f) ~= "number" then f = 0 end
-      if f > 0 or sold then
+      local isTrainer = trainerOf[id]
+      if not isTrainer and trainerFlag and trainerTitle and bit.band(f, trainerFlag) ~= 0
+        and type(NpcDB.subName) == "function" then
+        isTrainer = NpcDB.subName(id) == trainerTitle
+      end
+      if f > 0 or sold or isTrainer then
         local isVendor = masks.vendor and bit.band(f, masks.vendor) ~= 0
         local isRepair = masks.repair and bit.band(f, masks.repair) ~= 0
         local isService = bit.band(f, serviceMask) ~= 0
-        if isService or sold then
+        if isService or sold or isTrainer then
           local name = NpcDB.name(id)
           if type(name) == "string" and name ~= "" and name:sub(1, 5) ~= "[DND]"
             and FriendlyNpc(id, templates, myMask) then
@@ -230,6 +251,7 @@ local function Build(done)
                         if isVendor then out.vendor[#out.vendor + 1] = p end
                         if isRepair then out.repair[#out.repair + 1] = p end
                         if sold then for key in pairs(sold) do out[key][#out[key] + 1] = p end end
+                        if isTrainer then out.trainer[#out.trainer + 1] = p end
                         if isService then out.service[#out.service + 1] = p end
                       end
                     end
@@ -679,6 +701,7 @@ local BAG_ICONS = {
   reagent = "Interface\\Minimap\\Tracking\\Reagents",
   arrow = "Interface\\Minimap\\Tracking\\Ammunition",
   bullet = "Interface\\Minimap\\Tracking\\Ammunition",
+  trainer = "Interface\\Minimap\\Tracking\\Class",
 }
 
 local function KindIcon(k) return BAG_ICONS[DataKey(k)] end
@@ -945,7 +968,7 @@ ev:SetScript("OnEvent", function(self, event, arg1)
 end)
 
 local function Help()
-  Print("/vp vendor | repair | reagent | ammo - pin the nearest")
+  Print("/vp vendor | repair | reagent | ammo | trainer - pin the nearest")
   Print("/vp arrows | bullets - what the ammo button looks for")
   Print("/vp config - choose which buttons show (or right-click a button)")
   Print("/vp side inside | bottom | top | left | right - where the bag icons sit")
@@ -957,7 +980,7 @@ SLASH_VENDORPOINT2 = "/vendorpoint"
 SlashCmdList.VENDORPOINT = function(msg)
   msg = (msg or ""):lower():match("^%s*(.-)%s*$")
   local cmd, arg = msg:match("^(%S*)%s*(.-)$")
-  if cmd == "vendor" or cmd == "repair" or cmd == "reagent" or cmd == "reagents" or cmd == "ammo" then
+  if cmd == "vendor" or cmd == "repair" or cmd == "reagent" or cmd == "reagents" or cmd == "ammo" or cmd == "trainer" then
     cmd = cmd == "reagents" and "reagent" or cmd
     for _, k in ipairs(KINDS) do if k.key == cmd then OnKindClick(k) end end
   elseif cmd == "arrows" or cmd == "bullets" then
