@@ -1,6 +1,6 @@
--- VendorPoint: Vendor, Repair, Reagents, Ammo and class Trainer icons on the bag window, plus an optional
+-- VendorPoint: Vendor, Repair, Reagents, Ammo, class Trainer and Mailbox icons on the bag window, plus an optional
 -- floating frame; Options.lua picks which show. A click pins the nearest friendly NPC of that
--- kind on the map, named, through WaypointUI when it's installed.
+-- kind (or the nearest mailbox) on the map, named, through WaypointUI when it's installed.
 -- Shift-click pins the next one; right-click opens a menu to pick which buttons show and arrows/bullets. NPC flags and spawns come
 -- from QuestieDB. The pick: the nearest few as the bird flies, then ranked by the walk there
 -- (Nav.lua: terrain, walls and roads), with a nudge for your own zone and for towns.
@@ -46,6 +46,7 @@ local KINDS = {
   { key = "reagent", label = "Reagents", items = REAGENT_ITEMS, noun = "reagent vendor" },
   { key = "ammo", label = "Ammo", ammo = true },
   { key = "trainer", label = "Trainer", noun = "class trainer" },
+  { key = "mailbox", label = "Mailbox", noun = "mailbox" },
 }
 local AMMO = {
   arrow = { label = "Arrows", noun = "arrow vendor", items = ARROW_ITEMS },
@@ -210,14 +211,61 @@ local function Build(done)
   for _, f in ipairs({ "VENDOR", "REPAIR", "INNKEEPER", "FLIGHT_MASTER", "BANKER", "AUCTIONEER", "STABLEMASTER" }) do
     if flags[f] then serviceMask = bit.bor(serviceMask, flags[f]) end
   end
-  local out = { vendor = {}, repair = {}, reagent = {}, arrow = {}, bullet = {}, trainer = {}, service = {} }
+  local out = { vendor = {}, repair = {}, reagent = {}, arrow = {}, bullet = {}, trainer = {}, mailbox = {}, service = {} }
   local ids = NpcDB.GetAllIds()
   local templates = QuestieFactionTemplates()
   local mine = UnitFactionGroup("player")
   local myMask = (mine == "Alliance" and 2) or (mine == "Horde" and 4) or nil
   building = true
 
+  -- Calls add(p) for every pinnable spot in a QuestieDB spawn list ({ [areaId] = { {x, y}, ... } }).
+  local function ForEachSpot(spawns, add)
+    if type(spawns) ~= "table" then return end
+    for areaId, spots in pairs(spawns) do
+      local okMap, uiMap = pcall(zone.GetUiMapIdByAreaId, zone, areaId)
+      if okMap and type(uiMap) == "number" and uiMap > 0 and type(spots) == "table" and CanPinMap(uiMap) then
+        for s = 1, #spots do
+          local spot = spots[s]
+          local x, y = type(spot) == "table" and spot[1], type(spot) == "table" and spot[2]
+          if type(x) == "number" and type(y) == "number" and x > 0 and x <= 100 and y > 0 and y <= 100 then
+            local cont, wx, wy = WorldPos(uiMap, x, y)
+            if cont then add({ uiMapID = uiMap, x = x, y = y, cont = cont, wx = wx, wy = wy }) end
+          end
+        end
+      end
+    end
+  end
+
+  -- Mailboxes are game objects, not NPCs: Questie's own mailbox list for this client plus
+  -- every object QuestieDB names "Mailbox". Faction-only ones go by their faction template.
+  local mailboxIds, seen = {}, {}
+  local function AddMailbox(oid)
+    if type(oid) == "number" and not seen[oid] then seen[oid] = true; mailboxIds[#mailboxIds + 1] = oid end
+  end
+  if okT and type(townsfolk) == "table" and type(townsfolk.GetMailboxes) == "function" then
+    local okM, list = pcall(townsfolk.GetMailboxes)
+    if okM and type(list) == "table" then for _, oid in ipairs(list) do AddMailbox(oid) end end
+  end
+  local objects = type(ObjectDB) == "table" and type(ObjectDB.spawns) == "function" and ObjectDB or nil
+  if objects and type(objects.IdsByName) == "function" then
+    local okN, list = pcall(objects.IdsByName, "Mailbox")
+    if okN and type(list) == "table" then for _, oid in ipairs(list) do AddMailbox(oid) end end
+  end
+
   local co = coroutine.create(function()
+    if objects then
+      for _, oid in ipairs(mailboxIds) do
+        local okF, fid = pcall(objects.factionID or function() end, oid)
+        local enemies = okF and templates and fid and fid ~= 0 and templates[fid]
+        if not (type(enemies) == "number" and myMask and bit.band(enemies, 1 + myMask) ~= 0) then
+          local okS, spawns = pcall(objects.spawns, oid)
+          ForEachSpot(okS and spawns, function(p)
+            p.id, p.name = oid, "Mailbox"
+            out.mailbox[#out.mailbox + 1] = p
+          end)
+        end
+      end
+    end
     for i = 1, #ids do
       local id = ids[i]
       local f = not CAMP_BOT[id] and NpcDB.npcFlags(id)
@@ -236,29 +284,14 @@ local function Build(done)
           local name = NpcDB.name(id)
           if type(name) == "string" and name ~= "" and name:sub(1, 5) ~= "[DND]"
             and FriendlyNpc(id, templates, myMask) then
-            local spawns = NpcDB.spawns(id)
-            if type(spawns) == "table" then
-              for areaId, spots in pairs(spawns) do
-                local okMap, uiMap = pcall(zone.GetUiMapIdByAreaId, zone, areaId)
-                if okMap and type(uiMap) == "number" and uiMap > 0 and type(spots) == "table" and CanPinMap(uiMap) then
-                  for s = 1, #spots do
-                    local spot = spots[s]
-                    local x, y = type(spot) == "table" and spot[1], type(spot) == "table" and spot[2]
-                    if type(x) == "number" and type(y) == "number" and x > 0 and x <= 100 and y > 0 and y <= 100 then
-                      local cont, wx, wy = WorldPos(uiMap, x, y)
-                      if cont then
-                        local p = { id = id, name = name, uiMapID = uiMap, x = x, y = y, cont = cont, wx = wx, wy = wy }
-                        if isVendor then out.vendor[#out.vendor + 1] = p end
-                        if isRepair then out.repair[#out.repair + 1] = p end
-                        if sold then for key in pairs(sold) do out[key][#out[key] + 1] = p end end
-                        if isTrainer then out.trainer[#out.trainer + 1] = p end
-                        if isService then out.service[#out.service + 1] = p end
-                      end
-                    end
-                  end
-                end
-              end
-            end
+            ForEachSpot(NpcDB.spawns(id), function(p)
+              p.id, p.name = id, name
+              if isVendor then out.vendor[#out.vendor + 1] = p end
+              if isRepair then out.repair[#out.repair + 1] = p end
+              if sold then for key in pairs(sold) do out[key][#out[key] + 1] = p end end
+              if isTrainer then out.trainer[#out.trainer + 1] = p end
+              if isService then out.service[#out.service + 1] = p end
+            end)
           end
         end
       end
@@ -702,6 +735,7 @@ local BAG_ICONS = {
   arrow = "Interface\\Minimap\\Tracking\\Ammunition",
   bullet = "Interface\\Minimap\\Tracking\\Ammunition",
   trainer = "Interface\\Minimap\\Tracking\\Class",
+  mailbox = "Interface\\Minimap\\Tracking\\Mailbox",
 }
 
 local function KindIcon(k) return BAG_ICONS[DataKey(k)] end
@@ -968,7 +1002,7 @@ ev:SetScript("OnEvent", function(self, event, arg1)
 end)
 
 local function Help()
-  Print("/vp vendor | repair | reagent | ammo | trainer - pin the nearest")
+  Print("/vp vendor | repair | reagent | ammo | trainer | mailbox - pin the nearest")
   Print("/vp arrows | bullets - what the ammo button looks for")
   Print("/vp config - choose which buttons show (or right-click a button)")
   Print("/vp side inside | bottom | top | left | right - where the bag icons sit")
@@ -980,8 +1014,8 @@ SLASH_VENDORPOINT2 = "/vendorpoint"
 SlashCmdList.VENDORPOINT = function(msg)
   msg = (msg or ""):lower():match("^%s*(.-)%s*$")
   local cmd, arg = msg:match("^(%S*)%s*(.-)$")
-  if cmd == "vendor" or cmd == "repair" or cmd == "reagent" or cmd == "reagents" or cmd == "ammo" or cmd == "trainer" then
-    cmd = cmd == "reagents" and "reagent" or cmd
+  if cmd == "vendor" or cmd == "repair" or cmd == "reagent" or cmd == "reagents" or cmd == "ammo" or cmd == "trainer" or cmd == "mailbox" or cmd == "mail" then
+    cmd = (cmd == "reagents" and "reagent") or (cmd == "mail" and "mailbox") or cmd
     for _, k in ipairs(KINDS) do if k.key == cmd then OnKindClick(k) end end
   elseif cmd == "arrows" or cmd == "bullets" then
     SetAmmo(cmd == "arrows" and "arrow" or "bullet")

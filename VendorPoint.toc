@@ -1,13 +1,13 @@
 ## Interface: 16001
 ## Title: VendorPoint
-## Notes: Vendor, Repair, Reagents, Ammo and class Trainer icons on your bag window (EllesmereUI, Baganator or Blizzard) that pin the nearest one, named, on the map (and in WaypointUI). NPC locations come from Questie; walking distances from built-in terrain and road data.
+## Notes: Vendor, Repair, Reagents, Ammo, class Trainer and Mailbox icons on your bag window (EllesmereUI, Baganator or Blizzard) that pin the nearest one, named, on the map (and in WaypointUI). NPC locations come from Questie; walking distances from built-in terrain and road data.
 ## Author: Dranged
-## Version: 1.5.0
+## Version: 1.6.0
 ## OptionalDeps: Questie, QuestieDB, WaypointUI, EllesmereUIBags, Baganator
 ## X-DrangedAddons-Games: _forever_
 ## X-DrangedHub-Page: VendorPoint
 ## X-DrangedHub-Open: /vp config
-## X-DrangedHub-Actions: Nearest vendor=/vp vendor [keep]; Nearest repair=/vp repair [keep]; Nearest reagents=/vp reagent [keep]; Nearest ammo=/vp ammo [keep]; Class trainer=/vp trainer [keep]
+## X-DrangedHub-Actions: Nearest vendor=/vp vendor [keep]; Nearest repair=/vp repair [keep]; Nearest reagents=/vp reagent [keep]; Nearest ammo=/vp ammo [keep]; Class trainer=/vp trainer [keep]; Nearest mailbox=/vp mailbox [keep]
 ## SavedVariables: VendorPointDB
 ## SavedVariablesPerCharacter: VendorPointCharDB
 ## IconTexture: Interface\AddOns\VendorPoint\icon

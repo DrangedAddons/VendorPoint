@@ -50,6 +50,7 @@ local TIPS = {
   reagent = "Merchants who sell class reagents: runes and powder, candles, symbols, ankhs, seeds and berries.",
   ammo = "Merchants who sell arrows or bullets (choose below, or right-click any button).",
   trainer = "Your class's trainer (hunters also get pet trainers, warlocks demon trainers).",
+  mailbox = "The nearest mailbox your faction can use.",
 }
 
 local built = false

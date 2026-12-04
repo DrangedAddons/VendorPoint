@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0
+
+- **Mailbox** button: pins the nearest mailbox your faction can use, with the game's mailbox map symbol. Mailboxes come from Questie's mailbox list plus every object Questie's database names "Mailbox". On by default; in the right-click menu and options page like the rest.
+- `/vp mailbox` (or `/vp mail`).
+
 ## 1.5.0
 
 - **Trainer** button: pins the nearest trainer for your class, with the game's class-trainer map symbol. Hunters also get pet trainers and warlocks demon trainers. The list comes from Questie's class trainer list for this client, plus any trainer titled "<Your class> Trainer" it misses. On by default; in the right-click menu and options page like the rest.
